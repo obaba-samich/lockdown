@@ -1,0 +1,107 @@
+import SwiftUI
+import FamilyControls
+
+struct ContentView: View {
+    @EnvironmentObject private var model: LockModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var duration: TimeInterval = 30 * 60
+    @State private var confirming = false
+    @State private var pickingApps = false
+
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(spacing: 32) {
+            if !model.authorized {
+                permissionView
+            } else if let end = model.endDate {
+                lockedView(until: end)
+            } else {
+                setupView
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onReceive(tick) { _ in if model.isLocked { model.refresh() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { model.refresh() } }
+        .alert("Something went wrong", isPresented: Binding(
+            get: { model.errorText != nil },
+            set: { if !$0 { model.errorText = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.errorText ?? "")
+        }
+    }
+
+    private var permissionView: some View {
+        VStack(spacing: 20) {
+            Image(systemName: "lock.shield")
+                .font(.system(size: 72))
+            Text("Lockdown")
+                .font(.largeTitle.bold())
+            Text("Lockdown uses Screen Time to block your apps until the timer ends. Allow access to get started.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button("Allow Screen Time access") {
+                Task { await model.requestPermission() }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+        }
+    }
+
+    private var setupView: some View {
+        VStack(spacing: 32) {
+            Text("Lock for")
+                .font(.title2.bold())
+            CountdownPicker(duration: $duration)
+                .frame(height: 216)
+            Button {
+                pickingApps = true
+            } label: {
+                Label(model.allowedCount == 0 ? "Allowed apps: none" : "Allowed apps: \(model.allowedCount)",
+                      systemImage: "checkmark.shield")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .familyActivityPicker(isPresented: $pickingApps, selection: $model.allowed)
+            Button {
+                confirming = true
+            } label: {
+                Label("Lock", systemImage: "lock.fill")
+                    .font(.title2.bold())
+                    .frame(maxWidth: .infinity, minHeight: 56)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.red)
+            .disabled(duration < 60)
+        }
+        .alert("Lock for \(Self.format(duration))?", isPresented: $confirming) {
+            Button("Lock", role: .destructive) { model.lock(for: duration) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("There's no going back. Your apps stay blocked until \(Date().addingTimeInterval(duration).formatted(date: .omitted, time: .shortened)).")
+        }
+    }
+
+    private func lockedView(until end: Date) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 64))
+                .foregroundStyle(.red)
+            Text(timerInterval: Date()...max(end, Date()), countsDown: true)
+                .font(.system(size: 64, weight: .bold, design: .rounded))
+                .monospacedDigit()
+            Text("Locked until \(end.formatted(date: .omitted, time: .shortened))")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    static func format(_ t: TimeInterval) -> String {
+        let m = Int(t) / 60
+        let h = m / 60, mm = m % 60
+        if h == 0 { return "\(mm) min" }
+        return mm == 0 ? "\(h) h" : "\(h) h \(mm) min"
+    }
+}
