@@ -7,28 +7,56 @@ final class LockModel: ObservableObject {
     @Published private(set) var authorized = AuthorizationCenter.shared.authorizationStatus == .approved
     @Published private(set) var endDate: Date?
     @Published var errorText: String?
-    /// Apps and sites that stay usable during a lock. Saved between launches.
-    @Published var allowed = FamilyActivitySelection() {
+    /// Saved block setups. Always has at least one.
+    @Published var presets: [Preset] = [] {
         didSet {
-            if let data = try? JSONEncoder().encode(allowed) {
-                UserDefaults.standard.set(data, forKey: allowedKey)
+            if let data = try? JSONEncoder().encode(presets) {
+                UserDefaults.standard.set(data, forKey: presetsKey)
             }
         }
     }
+    @Published var selectedPresetID: UUID? {
+        didSet { UserDefaults.standard.set(selectedPresetID?.uuidString, forKey: selectedKey) }
+    }
 
     private let endKey = "lockEndDate"
-    private let allowedKey = "allowedSelection"
+    private let presetsKey = "presets"
+    private let selectedKey = "selectedPreset"
+    private let oldAllowedKey = "allowedSelection"
 
     init() {
-        endDate = UserDefaults.standard.object(forKey: endKey) as? Date
-        if let data = UserDefaults.standard.data(forKey: allowedKey),
-           let saved = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data) {
-            allowed = saved
+        let defaults = UserDefaults.standard
+        endDate = defaults.object(forKey: endKey) as? Date
+        if let data = defaults.data(forKey: presetsKey),
+           let saved = try? JSONDecoder().decode([Preset].self, from: data), !saved.isEmpty {
+            presets = saved
+        } else {
+            // First run (or v1): start with "All apps", keeping v1's allowed apps.
+            var all = Preset.allApps()
+            if let data = defaults.data(forKey: oldAllowedKey),
+               let old = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data) {
+                all.allow = old
+            }
+            presets = [all]
         }
+        selectedPresetID = defaults.string(forKey: selectedKey).flatMap(UUID.init(uuidString:))
+        if selectedPreset == nil { selectedPresetID = presets.first?.id }
         refresh()
     }
 
-    var allowedCount: Int { allowed.applicationTokens.count + allowed.webDomainTokens.count }
+    var selectedPreset: Preset? { presets.first { $0.id == selectedPresetID } }
+
+    func addPreset() -> Preset {
+        let p = Preset(name: "New preset", blockEverything: false)
+        presets.append(p)
+        return p
+    }
+
+    func deletePresets(at offsets: IndexSet) {
+        guard presets.count > offsets.count else { return } // keep at least one
+        presets.remove(atOffsets: offsets)
+        if selectedPreset == nil { selectedPresetID = presets.first?.id }
+    }
 
     var isLocked: Bool { endDate != nil }
 
@@ -51,6 +79,10 @@ final class LockModel: ObservableObject {
 
     /// Starts a lock. There is no matching cancel.
     func lock(for duration: TimeInterval) {
+        guard let preset = selectedPreset, preset.blocksSomething else {
+            errorText = "Pick what this preset blocks first."
+            return
+        }
         let now = Date()
         let end = Self.endDate(for: duration, from: now)
 
@@ -79,7 +111,7 @@ final class LockModel: ObservableObject {
             return
         }
 
-        LockShield.on(allowedApps: allowed.applicationTokens, allowedSites: allowed.webDomainTokens)
+        preset.applyShield()
         endDate = end
         UserDefaults.standard.set(end, forKey: endKey)
     }

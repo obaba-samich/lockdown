@@ -6,7 +6,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var duration: TimeInterval = 30 * 60
     @State private var confirming = false
-    @State private var pickingApps = false
+    @State private var editingPresets = false
 
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -57,15 +57,7 @@ struct ContentView: View {
                 .font(.title2.bold())
             CountdownPicker(duration: $duration)
                 .frame(height: 216)
-            Button {
-                pickingApps = true
-            } label: {
-                Label(model.allowedCount == 0 ? "Allowed apps: none" : "Allowed apps: \(model.allowedCount)",
-                      systemImage: "checkmark.shield")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.bordered)
-            .familyActivityPicker(isPresented: $pickingApps, selection: $model.allowed)
+            presetRow
             Button {
                 confirming = true
             } label: {
@@ -81,7 +73,32 @@ struct ContentView: View {
         // reports its value once it stops spinning, so the text must be able to update.
         .sheet(isPresented: $confirming) {
             confirmSheet
-                .presentationDetents([.height(320)])
+                .presentationDetents([.height(360)])
+        }
+    }
+
+    private var presetRow: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Picker("Preset", selection: $model.selectedPresetID) {
+                    ForEach(model.presets) { preset in
+                        Text(preset.name).tag(Optional(preset.id))
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                Text(model.selectedPreset?.summary ?? "")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 12)
+            }
+            Spacer()
+            Button("Edit") { editingPresets = true }
+                .buttonStyle(.bordered)
+        }
+        .sheet(isPresented: $editingPresets) {
+            PresetListView()
+                .environmentObject(model)
         }
     }
 
@@ -89,6 +106,10 @@ struct ContentView: View {
         VStack(spacing: 16) {
             Text("Lock for \(Self.format(duration))?")
                 .font(.title2.bold())
+            if let name = model.selectedPreset?.name {
+                Label(name, systemImage: "square.stack")
+                    .foregroundStyle(.secondary)
+            }
             Text("There's no going back. Your apps stay blocked until \(LockModel.endDate(for: duration).formatted(date: .omitted, time: .shortened)).")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
