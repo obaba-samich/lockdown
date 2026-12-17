@@ -41,17 +41,25 @@ final class LockModel: ObservableObject {
         authorized = AuthorizationCenter.shared.authorizationStatus == .approved
     }
 
+    /// When a lock started now would end. Rounded up to a whole minute, because iOS fires
+    /// DeviceActivity callbacks on minute boundaries; an end at :45 seconds unlocked up to a minute late.
+    static func endDate(for duration: TimeInterval, from now: Date = Date()) -> Date {
+        let minutes = max(1, Int((duration / 60).rounded()))
+        let raw = now.addingTimeInterval(TimeInterval(minutes * 60)).timeIntervalSinceReferenceDate
+        return Date(timeIntervalSinceReferenceDate: (raw / 60).rounded(.up) * 60)
+    }
+
     /// Starts a lock. There is no matching cancel.
     func lock(for duration: TimeInterval) {
-        let minutes = max(1, Int((duration / 60).rounded()))
         let now = Date()
-        let end = now.addingTimeInterval(TimeInterval(minutes * 60))
+        let end = Self.endDate(for: duration, from: now)
 
         // iOS refuses schedules shorter than 15 minutes. For short locks, make the schedule
-        // 16 minutes and end the lock on the "warning" that fires (16 - minutes) before its end.
-        let scheduleMinutes = max(minutes, 16)
-        let scheduleEnd = now.addingTimeInterval(TimeInterval(scheduleMinutes * 60))
-        let warning = scheduleMinutes > minutes ? DateComponents(minute: scheduleMinutes - minutes) : nil
+        // 16+ minutes and end the lock on the "warning" that fires that many minutes before its end.
+        let minSchedule: TimeInterval = 16 * 60
+        let scheduleEnd = max(end, Self.endDate(for: minSchedule, from: now))
+        let padMinutes = Int((scheduleEnd.timeIntervalSince(end) / 60).rounded())
+        let warning = padMinutes > 0 ? DateComponents(minute: padMinutes) : nil
 
         let parts: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
         let cal = Calendar.current
