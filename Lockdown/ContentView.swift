@@ -69,7 +69,7 @@ struct ContentView: View {
             Button {
                 confirming = true
             } label: {
-                Label("Lock", systemImage: "lock.fill")
+                Label("Lock for \(Self.format(duration))", systemImage: "lock.fill")
                     .font(.title2.bold())
                     .frame(maxWidth: .infinity, minHeight: 56)
             }
@@ -77,12 +77,35 @@ struct ContentView: View {
             .tint(.red)
             .disabled(duration < 60)
         }
-        .alert("Lock for \(Self.format(duration))?", isPresented: $confirming) {
-            Button("Lock", role: .destructive) { model.lock(for: duration) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("There's no going back. Your apps stay blocked until \(Date().addingTimeInterval(duration).formatted(date: .omitted, time: .shortened)).")
+        // A sheet instead of an alert: alerts freeze their text when shown, but the wheel only
+        // reports its value once it stops spinning, so the text must be able to update.
+        .sheet(isPresented: $confirming) {
+            confirmSheet
+                .presentationDetents([.height(320)])
         }
+    }
+
+    private var confirmSheet: some View {
+        VStack(spacing: 16) {
+            Text("Lock for \(Self.format(duration))?")
+                .font(.title2.bold())
+            Text("There's no going back. Your apps stay blocked until \(LockModel.endDate(for: duration).formatted(date: .omitted, time: .shortened)).")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button(role: .destructive) {
+                confirming = false
+                model.lock(for: duration)
+            } label: {
+                Label("Lock", systemImage: "lock.fill")
+                    .font(.title3.bold())
+                    .frame(maxWidth: .infinity, minHeight: 50)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.red)
+            .disabled(duration < 60)
+            Button("Cancel") { confirming = false }
+        }
+        .padding(24)
     }
 
     private func lockedView(until end: Date) -> some View {
