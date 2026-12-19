@@ -60,13 +60,25 @@ final class LockModel: ObservableObject {
 
     var isLocked: Bool { endDate != nil }
 
+    @Published private(set) var requestingPermission = false
+
     func requestPermission() async {
+        // iOS takes a second to answer; a second tap used to start a second request,
+        // which failed with a "conflict" error even though the first one went through.
+        guard !requestingPermission else { return }
+        requestingPermission = true
+        defer { requestingPermission = false }
+        var failure: Error?
         do {
             try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
         } catch {
-            errorText = "Screen Time permission wasn't given: \(error.localizedDescription)"
+            failure = error
         }
         authorized = AuthorizationCenter.shared.authorizationStatus == .approved
+        // Only complain if access really wasn't given.
+        if !authorized, let failure {
+            errorText = "Screen Time permission wasn't given: \(failure.localizedDescription)"
+        }
     }
 
     /// When a lock started now would end. Rounded up to a whole minute, because iOS fires

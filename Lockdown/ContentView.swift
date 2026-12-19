@@ -43,11 +43,18 @@ struct ContentView: View {
             Text("Lockdown uses Screen Time to block your apps until the timer ends. Allow access to get started.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
-            Button("Allow Screen Time access") {
+            Button {
                 Task { await model.requestPermission() }
+            } label: {
+                if model.requestingPermission {
+                    ProgressView()
+                } else {
+                    Text("Allow Screen Time access")
+                }
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
+            .disabled(model.requestingPermission)
         }
     }
 
